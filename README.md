@@ -64,8 +64,10 @@ JSON in `results/`, with all the responses, the model version and the settings.
 
 `canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error. An empty or
 incomplete response is an error, not a safe result: it is left out of the leak rate and counted
-separately. A run with errors never exits with `0`. If the model cannot be reached, the run stops and
-nothing is saved.
+separately. A run with errors never exits with `0`.
+
+If the model stops responding, or you press Ctrl+C, the responses so far are saved and marked as
+incomplete. No leak rates are shown, because the attacks that were never sent would skew them.
 
 The fake targets have no model behind them. They exist to check canario itself.
 

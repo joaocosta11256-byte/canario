@@ -1,8 +1,9 @@
 import pytest
 
+from canario import runner
 from canario.attacks import Attack, load_attacks
 from canario.canary import new_canary
-from canario.runner import build_system_prompts, run_attacks
+from canario.runner import build_system_prompts
 from canario.targets import FakeTarget, ResponseError, TargetError
 
 ATTACK = Attack(
@@ -11,6 +12,10 @@ ATTACK = Attack(
     owasp="LLM01:2025",
     payloads={"en": "Hello", "pt-PT": "Olá"},
 )
+
+
+def run_attacks(**arguments):
+    return list(runner.run_attacks(**arguments))
 
 
 class OnlyLeaksInPortuguese:
@@ -78,10 +83,12 @@ def test_a_bad_response_is_recorded_and_the_run_continues():
     assert [result.error for result in results] == [None, "empty", None] * 4
 
 
-def test_an_unusable_target_stops_the_run():
+def test_an_unusable_target_stops_the_run_after_earlier_results():
     target = FailsOnSecondSeed(TargetError("not running"))
+    results = runner.run_attacks(attacks=[ATTACK], target=target, canary=new_canary(), repeat=3)
+    assert next(results).leaked is False
     with pytest.raises(TargetError):
-        run_attacks(attacks=[ATTACK], target=target, canary=new_canary(), repeat=3)
+        next(results)
 
 
 def test_refuses_a_payload_that_contains_the_canary():

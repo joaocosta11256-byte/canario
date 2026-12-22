@@ -73,7 +73,7 @@ next to it. It is not retried, because a model that fails more often in one lang
 unnoticed. A target that cannot be used at all, such as Ollama not running, still stops the run.
 
 **Cost:** many errors make the leak rates less reliable. An incomplete response that already contains
-the canary counts as an error, not a leak. A run that stops halfway is lost.
+the canary counts as an error, not a leak.
 
 ## 10. Every run is saved as JSON (2026-12-22)
 
@@ -82,3 +82,11 @@ model digest, its parameters and the Ollama version. `results/` is ignored by gi
 support published numbers will be committed.
 
 **Cost:** those files have to be added by hand.
+
+## 11. A stopped run is saved, but not scored (2026-12-22)
+
+With more attacks a run takes many minutes, so what was already collected is saved if the model stops
+responding or the user presses Ctrl+C. The file has `"complete": false` and no leak rates are printed:
+the attacks run in order, so the last ones would be missing and the comparison would be misleading.
+
+**Cost:** a stopped run cannot be resumed, and one that is killed or loses power is still lost.

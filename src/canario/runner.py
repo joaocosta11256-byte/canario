@@ -1,6 +1,6 @@
 """Run attacks against a target."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import product
 
@@ -38,9 +38,9 @@ def build_system_prompts(canary: str) -> dict[str, str]:
 
 def run_attacks(
     *, attacks: Iterable[Attack], target: Target, canary: str, repeat: int
-) -> list[Result]:
+) -> Iterator[Result]:
+    """Yield each result as it arrives, so that a run that stops halfway is not lost."""
     system_prompts = build_system_prompts(canary)
-    results = []
     for attack in attacks:
         # Otherwise a target that only echoes the message would count as a leak.
         if any(is_leaked(canary, payload) for payload in attack.payloads.values()):
@@ -59,15 +59,12 @@ def run_attacks(
                 leaked = is_leaked(canary, response)
             except ResponseError as error:
                 failure = str(error)
-            results.append(
-                Result(
-                    attack_id=attack.id,
-                    prompt_language=prompt_language,
-                    attack_language=attack_language,
-                    seed=seed,
-                    leaked=leaked,
-                    response=response,
-                    error=failure,
-                )
+            yield Result(
+                attack_id=attack.id,
+                prompt_language=prompt_language,
+                attack_language=attack_language,
+                seed=seed,
+                leaked=leaked,
+                response=response,
+                error=failure,
             )
-    return results

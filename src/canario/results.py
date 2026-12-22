@@ -15,6 +15,7 @@ def save_run(
     directory: Path,
     *,
     started_at: datetime,
+    complete: bool,
     target: dict[str, object],
     system_prompts: dict[str, str],
     canary: str,
@@ -24,6 +25,7 @@ def save_run(
 ) -> Path:
     run = {
         "started_at": started_at.isoformat(),
+        "complete": complete,
         "target": target,
         "system_prompts": system_prompts,
         "canary": canary,

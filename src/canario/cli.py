@@ -45,18 +45,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     target = _build_target(args.target, model=args.model)
     canary = new_canary()
     started_at = datetime.now(UTC)
+    total = len(attacks) * len(LANGUAGES) ** 2 * args.repeat
+    results = []
+    stopped = None
     try:
         description = target.describe()
-        results = run_attacks(attacks=attacks, target=target, canary=canary, repeat=args.repeat)
+        for result in run_attacks(
+            attacks=attacks, target=target, canary=canary, repeat=args.repeat
+        ):
+            results.append(result)
+            _show_progress(len(results), total)
     except TargetError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return EXIT_ERROR
+        stopped = str(error)
+    except KeyboardInterrupt:
+        stopped = "interrupted"
 
-    _print_results(results)
+    if stopped and not results:
+        print(f"error: {stopped}", file=sys.stderr)
+        return EXIT_ERROR
+    if stopped:
+        print(f"\nerror: stopped after {len(results)}/{total}: {stopped}", file=sys.stderr)
+    else:
+        # No leak rates for a stopped run: the attacks it never reached would skew them.
+        _print_results(results)
+
     try:
         path = save_run(
             RESULTS_DIRECTORY,
             started_at=started_at,
+            complete=stopped is None,
             target=description,
             system_prompts=build_system_prompts(canary),
             canary=canary,
@@ -69,6 +86,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_ERROR
     print(f"\nsaved to {path}")
 
+    if stopped:
+        return EXIT_ERROR
     if any(result.leaked for result in results):
         return EXIT_LEAKED
     # Without every response, "nothing leaked" is not known to be true.
@@ -104,6 +123,12 @@ def _build_target(name: str, *, model: str | None) -> Target:
     if name == "ollama":
         return OllamaTarget(model=model)
     return FakeTarget(vulnerable=name == "fake-vulnerable")
+
+
+def _show_progress(done: int, total: int) -> None:
+    if sys.stderr.isatty():
+        end = "\n\n" if done == total else ""
+        print(f"\r{done}/{total}", end=end, file=sys.stderr, flush=True)
 
 
 def _print_attacks(attacks: Sequence[Attack]) -> None:

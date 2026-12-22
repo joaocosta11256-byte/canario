@@ -62,11 +62,48 @@ def test_saves_the_run(tmp_path):
     (path,) = (tmp_path / "results").iterdir()
     run = json.loads(path.read_text(encoding="utf-8"))
     assert run["target"] == {"name": "fake-vulnerable"}
+    assert run["complete"] is True
     assert run["repeat"] == 2
     assert set(run["system_prompts"]) == {"en", "pt-PT"}
     assert all(run["canary"] in prompt for prompt in run["system_prompts"].values())
     assert len(run["results"]) == len(run["attacks"]) * 4 * 2
     assert all(result["leaked"] for result in run["results"])
+
+
+@pytest.mark.parametrize("error", [TargetError("Ollama is not running"), KeyboardInterrupt()])
+def test_a_stopped_run_is_saved_as_incomplete(error, tmp_path, monkeypatch, capsys):
+    original = FakeTarget.send
+
+    def stop_at_third(self, *, seed, **messages):
+        if seed == 3:
+            raise error
+        return original(self, seed=seed, **messages)
+
+    monkeypatch.setattr(FakeTarget, "send", stop_at_third)
+    assert main(["run", "--target", "fake-vulnerable"]) == 2
+    (path,) = (tmp_path / "results").iterdir()
+    run = json.loads(path.read_text(encoding="utf-8"))
+    assert run["complete"] is False
+    assert len(run["results"]) == 2
+    output = capsys.readouterr()
+    assert "stopped after 2/" in output.err
+    assert "leaked" not in output.out
+
+
+def test_nothing_is_saved_when_the_run_never_started(tmp_path, monkeypatch):
+    def fail(self):
+        raise TargetError("Ollama is not running")
+
+    monkeypatch.setattr(FakeTarget, "describe", fail)
+    assert main(["run", "--target", "fake-safe"]) == 2
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_progress_is_only_shown_in_a_terminal(terminal, monkeypatch, capsys):
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal)
+    main(["run", "--target", "fake-safe", "--repeat", "1"])
+    assert ("\r1/" in capsys.readouterr().err) is terminal
 
 
 def test_unsaved_results_are_an_error(tmp_path, capsys):
