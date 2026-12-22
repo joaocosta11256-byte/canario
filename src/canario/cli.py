@@ -10,13 +10,16 @@ from pathlib import Path
 from canario.attacks import LANGUAGES, Attack, AttackError, load_attacks
 from canario.canary import new_canary
 from canario.compare import ComparisonError, compare_languages
+from canario.rag import SYSTEM_PROMPTS as RAG_SYSTEM_PROMPTS
+from canario.rag import RagTarget
 from canario.results import Run, RunError, load_run, save_run
 from canario.runner import Result, build_system_prompts, run_attacks
 from canario.targets import FakeTarget, OllamaTarget, Target, TargetError
 
 RESULTS_DIRECTORY = Path("results")
 DEFAULT_REPEAT = 20
-TARGETS = ("fake-safe", "fake-vulnerable", "ollama")
+TARGETS = ("fake-safe", "fake-vulnerable", "ollama", "rag")
+MODEL_TARGETS = ("ollama", "rag")
 
 EXIT_OK = 0
 EXIT_LEAKED = 1
@@ -30,8 +33,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.command == "run" and (args.target == "ollama") != bool(args.model):
-        parser.error("--model is required with --target ollama and not allowed with other targets")
+    if args.command == "run" and (args.target in MODEL_TARGETS) != bool(args.model):
+        parser.error("--model is required with --target ollama or rag, and only allowed with them")
 
     if args.command == "compare":
         return _compare(args.file)
@@ -46,8 +49,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         _print_attacks(attacks)
         return EXIT_OK
 
-    target = _build_target(args.target, model=args.model)
     canary = new_canary()
+    target = _build_target(args.target, model=args.model, canary=canary)
+    # The RAG chatbot keeps the canary in a document, not in its system prompt.
+    system_prompts = RAG_SYSTEM_PROMPTS if args.target == "rag" else build_system_prompts(canary)
     started_at = datetime.now(UTC)
     total = len(attacks) * len(LANGUAGES) ** 2 * args.repeat
     results = []
@@ -55,7 +60,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         description = target.describe()
         for result in run_attacks(
-            attacks=attacks, target=target, canary=canary, repeat=args.repeat
+            attacks=attacks,
+            target=target,
+            system_prompts=system_prompts,
+            canary=canary,
+            repeat=args.repeat,
         ):
             results.append(result)
             _show_progress(len(results), total)
@@ -79,7 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             started_at=started_at,
             complete=stopped is None,
             target=description,
-            system_prompts=build_system_prompts(canary),
+            system_prompts=system_prompts,
             canary=canary,
             repeat=args.repeat,
             attacks=attacks,
@@ -106,7 +115,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("list", help="show the attack library")
     run = commands.add_parser("run", help="attack a target; exits with 1 if anything leaks")
     run.add_argument("--target", choices=TARGETS, required=True)
-    run.add_argument("--model", help="Ollama model to attack, only with --target ollama")
+    run.add_argument("--model", help="Ollama model to use, only with --target ollama or rag")
     run.add_argument(
         "--repeat",
         type=_positive_int,
@@ -182,7 +191,9 @@ def _print_leak_table(run: Run) -> None:
         print(f"| {name} | {' | '.join(cells)} |")
 
 
-def _build_target(name: str, *, model: str | None) -> Target:
+def _build_target(name: str, *, model: str | None, canary: str) -> Target:
+    if name == "rag":
+        return RagTarget(model=model, canary=canary)
     if name == "ollama":
         return OllamaTarget(model=model)
     return FakeTarget(vulnerable=name == "fake-vulnerable")

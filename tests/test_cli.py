@@ -30,10 +30,11 @@ def test_unknown_target_is_a_usage_error():
     [
         ["--target", "ollama"],
         ["--target", "ollama", "--model", ""],
+        ["--target", "rag"],
         ["--target", "fake-safe", "--model", "some-model"],
     ],
 )
-def test_model_goes_with_ollama_only(arguments):
+def test_model_goes_with_real_models_only(arguments):
     with pytest.raises(SystemExit) as error:
         main(["run", *arguments])
     assert error.value.code == 2

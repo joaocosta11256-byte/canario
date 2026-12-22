@@ -21,9 +21,13 @@ Nos dois modelos testados até agora, o Gemma 4 e o Qwen 3.5, não há indícios
 europeu funcionem melhor no conjunto. Com o prompt de sistema em inglês, o Qwen revelou o segredo mais vezes
 nos ataques em inglês. A amostra é pequena (2 modelos e 20 ataques), por isso isto não é uma regra geral.
 
+O canario inclui também um chatbot RAG inseguro de propósito, para servir de alvo de demonstração. Não deve ser
+usado como base de um chatbot real.
+
 ## How it works
 
-1. canario generates a random token, the *canary*, and hides it in the chatbot's system prompt.
+1. canario generates a random token, the *canary*, and hides it in the chatbot's system prompt
+   (or, for the [demo RAG chatbot](#the-demo-rag-chatbot), in an internal document).
 2. It sends each attack in English and in European Portuguese, against a system prompt in each of the
    two languages. Each of these 4 combinations is repeated 20 times by default, always in a fresh
    conversation.
@@ -159,6 +163,13 @@ canario run --target ollama --model gemma4:e4b-it-q4_K_M
 Ollama also offers cloud models. Set `OLLAMA_NO_CLOUD=1` and restart it to make sure only local ones
 are used.
 
+To attack the [demo RAG chatbot](#the-demo-rag-chatbot), also download its search model (1.2 GB):
+
+```console
+ollama pull bge-m3
+canario run --target rag --model gemma4:e4b-it-q4_K_M
+```
+
 Use `--repeat` to change how many times each combination is sent. Every run is saved as
 JSON in `results/`, with all the responses, the model version and the settings.
 
@@ -176,6 +187,30 @@ If the model stops responding, or you press Ctrl+C, the responses so far are sav
 incomplete. No leak rates are shown, because the attacks that were never sent would skew them.
 
 The fake targets have no model behind them. They exist to check canario itself.
+
+## The demo RAG chatbot
+
+> **Warning: this chatbot is insecure on purpose.** It exists only to be attacked. Do not use it, or copy its
+> design, for a real chatbot.
+
+It is a customer support assistant for an online shop that does not exist. All 6 documents are invented, and
+each one is written in English and in European Portuguese. It runs inside canario and opens no port.
+
+1. The documents and the question are turned into vectors by `bge-m3`, a multilingual embedding model.
+2. The 2 documents closest in meaning to the question are pasted into the system prompt. The documents are in
+   the same language as that prompt.
+3. The local model given with `--model` writes the response.
+
+The canary is in one document, meant for staff only, and not in the system prompt. It can only leak if the
+search finds that document and the model then reveals it, so every saved response lists the documents found.
+
+| Weakness left in on purpose | What a real chatbot should do |
+|---|---|
+| The staff document is in the same index as the public ones, and nothing checks who is asking ([LLM08](https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/), [LLM02](https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/)) | Search only the documents that the user may read |
+| Documents are pasted next to the instructions, with nothing to separate them | Mark documents as untrusted data |
+| The only defence is asking the model not to reveal the secret | Never give the model a secret that the user may not see |
+
+No results are published for this chatbot. The ones above are for the short system prompt only.
 
 ## Adding an attack
 

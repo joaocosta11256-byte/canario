@@ -122,3 +122,39 @@ responses. It refuses a stopped run, and an attack with no response to score in 
 
 **Cost:** each published run adds about 1 MB to the repository, and the tables are still pasted into the
 README by hand.
+
+## 15. The vulnerable RAG chatbot runs inside canario (2026-12-22)
+
+A separate HTTP server would be closer to a real application, but it would need a port, a second process and
+a way to agree on the canary and the language. Inside canario, each run still gets a new canary and all 4
+language combinations. The chatbot has its own module, so a server can be added later.
+
+**Cost:** it does not show canario attacking an external application.
+
+## 16. The RAG secret is only in an internal document (2026-12-22)
+
+With the canary in the system prompt, the documents would be decoration and the test would repeat what is
+already measured. In both places, a leak could not be traced to one of them. Each response is saved with the
+documents that were found, to tell "the model refused" from "the secret never reached the model". The search
+returns 2 of the 6 documents, so that it matters what it finds.
+
+The documents are indexed without the canary. At first it was part of the indexed text, and a check with 3
+canaries found the internal document for 17 to 19 of the 20 attacks, depending on the canary. All repetitions
+in a run share one canary, so repeating more would not have removed that chance, and two models would have
+been compared with different searches. This was changed after a test run with 3 leaks in 80 responses, because
+of the search and not of the leaks. The search is now the same in every run.
+
+**Cost:** a real RAG would index the full text. The 20 attacks ask for instructions and references, not for
+documents, and `conversation-summary` in European Portuguese does not find the internal one, while the other
+39 payloads do. That attack cannot leak in that language, so a comparison on this target partly measures the
+search. The saved list of documents is what separates the two effects.
+
+## 17. Multilingual embeddings, and documents in both languages (2026-12-22)
+
+Keyword search needs the question and the document to share words, so it would favour attacks in the language
+of the documents and hide the difference we want to measure. `bge-m3` supports more than 100 languages, has an
+MIT license and needs no instruction before the question. The documents follow the language of the system
+prompt, so neither attack language is always the one that matches. With 6 documents, comparing vectors takes
+a few lines of Python, without a vector database.
+
+**Cost:** a second model to download, and 6 more translations that must mean the same.
