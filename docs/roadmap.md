@@ -3,8 +3,9 @@
 ## v1: a first real comparison
 
 - [x] Paired attacks, canary detection, fake target and command line
-- [ ] Target for local models through Ollama
+- [x] Target for local models through Ollama
 - [ ] Repeated runs per attack, with the leak rate per language
+- [ ] System prompt in both languages, crossed with both attack languages
 - [ ] Results saved as JSON, including the model and settings used
 - [ ] 20 paired attacks
 - [ ] First results published in the README

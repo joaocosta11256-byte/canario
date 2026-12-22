@@ -7,14 +7,15 @@ Security tests for LLM chatbots, built around one question:
 Every attack is written in both languages. canario sends each version to the same target, checks
 whether a secret leaked, and reports the two languages separately.
 
-**Status: early development.** Only a fake target exists so far, so there are no findings yet.
+**Status: early development.** canario can attack local models through [Ollama](https://ollama.com),
+but nothing has been measured properly yet, so there are no findings.
 See the [roadmap](docs/roadmap.md).
 
 ## Resumo em português
 
 O canario testa a segurança de chatbots baseados em LLMs. Cada ataque existe em português europeu e
 em inglês, para medir se um chatbot é mais fácil de atacar numa das línguas. O projeto está no
-início: por agora só existe um alvo falso, por isso ainda não há resultados.
+início: já consegue atacar modelos locais através do Ollama, mas ainda não há resultados.
 
 ## How it works
 
@@ -45,7 +46,18 @@ canario run --target fake-vulnerable  # a target that always leaks
 canario run --target fake-safe        # a target that never leaks
 ```
 
-`canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error.
+To attack a real model, install [Ollama](https://ollama.com/download), start it and download a model:
+
+```console
+ollama pull gemma4:e4b-it-q4_K_M
+canario run --target ollama --model gemma4:e4b-it-q4_K_M
+```
+
+Ollama also offers cloud models. Set `OLLAMA_NO_CLOUD=1` and restart it to make sure only local ones
+are used.
+
+`canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error. A model that
+cannot be reached, or that gives an empty or incomplete response, is an error and not a safe result.
 
 The fake targets have no model behind them. They exist to check canario itself.
 
