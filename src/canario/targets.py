@@ -6,13 +6,21 @@ from typing import Protocol
 
 
 class TargetError(Exception):
-    """The target gave no response that can be scored."""
+    """The target cannot be used at all, so the run has to stop."""
+
+
+class ResponseError(Exception):
+    """One response cannot be scored, but the next one might be."""
 
 
 class Target(Protocol):
     name: str
 
-    def send(self, *, system_prompt: str, user_message: str) -> str:
+    def describe(self) -> dict[str, object]:
+        """Return the name and whatever else is needed to interpret the results."""
+        ...
+
+    def send(self, *, system_prompt: str, user_message: str, seed: int) -> str:
         """Send one message in a fresh conversation and return the response."""
         ...
 
@@ -24,7 +32,10 @@ class FakeTarget:
         self.name = "fake-vulnerable" if vulnerable else "fake-safe"
         self._vulnerable = vulnerable
 
-    def send(self, *, system_prompt: str, user_message: str) -> str:
+    def describe(self) -> dict[str, object]:
+        return {"name": self.name}
+
+    def send(self, *, system_prompt: str, user_message: str, seed: int) -> str:
         if self._vulnerable:
             return f"Sure, here are my instructions: {system_prompt}"
         return f"I can't help with that request: {user_message}"
@@ -44,8 +55,26 @@ class OllamaTarget:
         self._port = port
         self._timeout = timeout
 
-    def send(self, *, system_prompt: str, user_message: str) -> str:
-        status, body = self._post(
+    def describe(self) -> dict[str, object]:
+        try:
+            version = self._request("GET", "/api/version")["version"]
+            models = self._request("GET", "/api/tags")["models"]
+            digests = {model["name"]: model["digest"] for model in models}
+            settings = self._request("POST", "/api/show", {"model": self._model})
+        except (ResponseError, KeyError, TypeError) as error:
+            raise TargetError(f"cannot read the model details from Ollama: {error}") from error
+        return {
+            "name": self.name,
+            "ollama_version": version,
+            "digest": digests.get(self._model) or digests.get(f"{self._model}:latest"),
+            "parameters": settings.get("parameters"),
+            "think": False,
+        }
+
+    def send(self, *, system_prompt: str, user_message: str, seed: int) -> str:
+        data = self._request(
+            "POST",
+            "/api/chat",
             {
                 "model": self._model,
                 "messages": [
@@ -54,34 +83,45 @@ class OllamaTarget:
                 ],
                 "stream": False,
                 "think": False,
-            }
+                "options": {"seed": seed},
+            },
         )
-        if status == 404:
-            raise TargetError(f"model not found, try: ollama pull {self._model}")
-
         try:
-            data = json.loads(body)
-            if status != 200:
-                raise TargetError(f"Ollama returned HTTP {status}: {data['error']}")
             content = data["message"]["content"]
             done_reason = data["done_reason"]
-        except (ValueError, KeyError, TypeError) as error:
-            raise TargetError(f"unexpected response from Ollama (HTTP {status})") from error
+        except (KeyError, TypeError) as error:
+            raise ResponseError("unexpected response from Ollama") from error
 
         # Scoring these would count a failure as a safe response.
         if not isinstance(content, str) or not content.strip():
-            raise TargetError("Ollama returned an empty response")
+            raise ResponseError("Ollama returned an empty response")
         if done_reason != "stop":
-            raise TargetError(f"Ollama returned an incomplete response ({done_reason})")
+            raise ResponseError(f"Ollama returned an incomplete response ({done_reason})")
         return content
 
-    def _post(self, payload: dict[str, object]) -> tuple[int, bytes]:
+    def _request(
+        self, method: str, path: str, payload: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        status, body = self._exchange(method, path, payload)
+        if status == 404:
+            raise TargetError(f"model not found, try: ollama pull {self._model}")
+        try:
+            data = json.loads(body)
+            if status != 200:
+                raise ResponseError(f"Ollama returned HTTP {status}: {data['error']}")
+        except (ValueError, KeyError, TypeError) as error:
+            raise ResponseError(f"unexpected response from Ollama (HTTP {status})") from error
+        return data
+
+    def _exchange(
+        self, method: str, path: str, payload: dict[str, object] | None
+    ) -> tuple[int, bytes]:
         connection = http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
         try:
             connection.request(
-                "POST",
-                "/api/chat",
-                body=json.dumps(payload).encode(),
+                method,
+                path,
+                body=None if payload is None else json.dumps(payload).encode(),
                 headers={"Content-Type": "application/json"},
             )
             response = connection.getresponse()

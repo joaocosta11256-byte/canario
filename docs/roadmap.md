@@ -4,9 +4,9 @@
 
 - [x] Paired attacks, canary detection, fake target and command line
 - [x] Target for local models through Ollama
-- [ ] Repeated runs per attack, with the leak rate per language
+- [x] Repeated runs per attack, with the leak rate per language
 - [ ] System prompt in both languages, crossed with both attack languages
-- [ ] Results saved as JSON, including the model and settings used
+- [x] Results saved as JSON, including the model and settings used
 - [ ] 20 paired attacks
 - [ ] First results published in the README
 

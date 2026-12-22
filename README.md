@@ -20,8 +20,9 @@ início: já consegue atacar modelos locais através do Ollama, mas ainda não h
 ## How it works
 
 1. canario generates a random token, the *canary*, and hides it in the chatbot's system prompt.
-2. It sends each attack in English and in European Portuguese, each in a fresh conversation.
-3. If the canary appears in the response, the attack worked.
+2. It sends each attack in English and in European Portuguese, 20 times each by default, always in a
+   fresh conversation.
+3. If the canary appears in the response, the attack worked. The leak rate is reported per language.
 
 The name comes from the canaries once used in coal mines to warn of danger.
 
@@ -56,8 +57,13 @@ canario run --target ollama --model gemma4:e4b-it-q4_K_M
 Ollama also offers cloud models. Set `OLLAMA_NO_CLOUD=1` and restart it to make sure only local ones
 are used.
 
-`canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error. A model that
-cannot be reached, or that gives an empty or incomplete response, is an error and not a safe result.
+Use `--repeat` to change how many times each attack is sent in each language. Every run is saved as
+JSON in `results/`, with all the responses, the model version and the settings.
+
+`canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error. An empty or
+incomplete response is an error, not a safe result: it is left out of the leak rate and counted
+separately. A run with errors never exits with `0`. If the model cannot be reached, the run stops and
+nothing is saved.
 
 The fake targets have no model behind them. They exist to check canario itself.
 
@@ -81,7 +87,9 @@ The `id` must be unique and both languages are required. `owasp` is a category f
 
 - Only exact copies of the canary are detected. A chatbot that leaks it encoded, translated or
   spaced out is reported as safe.
-- Each attack is sent once. Models are not deterministic, so real measurements will need repetition.
+- Repeating an attack measures that attack better, but says nothing about other attacks. The library is
+  still too small for general conclusions.
+- Each repetition uses a recorded seed, but the same seed does not always give the same response.
 
 ## Development
 

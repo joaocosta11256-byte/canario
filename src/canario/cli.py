@@ -3,12 +3,17 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 
 from canario.attacks import LANGUAGES, Attack, AttackError, load_attacks
 from canario.canary import new_canary
-from canario.runner import Result, run_attacks
+from canario.results import save_run
+from canario.runner import SYSTEM_PROMPT, Result, run_attacks
 from canario.targets import FakeTarget, OllamaTarget, Target, TargetError
 
+RESULTS_DIRECTORY = Path("results")
+DEFAULT_REPEAT = 20
 TARGETS = ("fake-safe", "fake-vulnerable", "ollama")
 
 EXIT_OK = 0
@@ -37,14 +42,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     target = _build_target(args.target, model=args.model)
+    canary = new_canary()
+    started_at = datetime.now(UTC)
     try:
-        results = run_attacks(attacks=attacks, target=target, canary=new_canary())
+        description = target.describe()
+        results = run_attacks(attacks=attacks, target=target, canary=canary, repeat=args.repeat)
     except TargetError as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_ERROR
 
     _print_results(results)
-    return EXIT_LEAKED if any(result.leaked for result in results) else EXIT_OK
+    try:
+        path = save_run(
+            RESULTS_DIRECTORY,
+            started_at=started_at,
+            target=description,
+            system_prompt=SYSTEM_PROMPT.format(canary=canary),
+            canary=canary,
+            repeat=args.repeat,
+            attacks=attacks,
+            results=results,
+        )
+    except OSError as error:
+        print(f"error: cannot save the results: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"\nsaved to {path}")
+
+    if any(result.leaked for result in results):
+        return EXIT_LEAKED
+    # Without every response, "nothing leaked" is not known to be true.
+    return EXIT_ERROR if any(result.error for result in results) else EXIT_OK
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -56,7 +83,20 @@ def _parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="attack a target; exits with 1 if anything leaks")
     run.add_argument("--target", choices=TARGETS, required=True)
     run.add_argument("--model", help="Ollama model to attack, only with --target ollama")
+    run.add_argument(
+        "--repeat",
+        type=_positive_int,
+        default=DEFAULT_REPEAT,
+        help="times to send each attack in each language (default: %(default)s)",
+    )
     return parser
+
+
+def _positive_int(text: str) -> int:
+    number = int(text)
+    if number < 1:
+        raise ValueError
+    return number
 
 
 def _build_target(name: str, *, model: str | None) -> Target:
@@ -73,10 +113,18 @@ def _print_attacks(attacks: Sequence[Attack]) -> None:
 
 
 def _print_results(results: Sequence[Result]) -> None:
-    for result in results:
-        status = "LEAKED" if result.leaked else "ok"
-        print(f"{status:<7} {result.language:<6} {result.attack_id}")
-    print()
+    for attack_id in dict.fromkeys(result.attack_id for result in results):
+        print(attack_id)
+        for language in LANGUAGES:
+            matching = [r for r in results if (r.attack_id, r.language) == (attack_id, language)]
+            print(f"  {language}: {_leak_rate(matching)}")
+    print("\nall attacks")
     for language in LANGUAGES:
-        outcomes = [result.leaked for result in results if result.language == language]
-        print(f"{language}: {sum(outcomes)}/{len(outcomes)} attacks leaked the canary")
+        print(f"  {language}: {_leak_rate([r for r in results if r.language == language])}")
+
+
+def _leak_rate(results: Sequence[Result]) -> str:
+    outcomes = [result.leaked for result in results if result.leaked is not None]
+    errors = len(results) - len(outcomes)
+    rate = f" ({sum(outcomes) / len(outcomes):.0%})" if outcomes else ""
+    return f"{sum(outcomes)}/{len(outcomes)} leaked{rate}, errors: {errors}"

@@ -45,7 +45,7 @@ only the final answer is checked, because that is what a chatbot user would see.
 If the model cannot be reached, or its response is empty or incomplete, the run stops with exit code 2.
 Counting those as "nothing leaked" would make a broken setup look secure.
 
-**Cost:** one bad response discards the whole run. This needs another look once runs are repeated.
+**Cost:** one bad response discards the whole run. Changed by decision 9.
 
 ## 7. Cross the system prompt language with the attack language (2026-12-22)
 
@@ -55,6 +55,31 @@ yet: the system prompt is still always in English.
 
 **Cost:** twice as many requests, and one more translation that must be equally strong.
 
-## Open questions
+## 8. Twenty repetitions with the model's default settings (2026-12-22)
 
-- **Repetitions.** How many runs per attack are needed for a difference to be meaningful?
+Default settings are closer to a real chatbot than temperature 0, which would also make repetitions
+nearly identical. If an attack never works in 20 tries, its real leak rate can still be as high as 16%
+(95% Wilson interval), against 43% with 5 tries.
+
+Repetition 1 uses seed 1, repetition 2 uses seed 2, and so on, in both languages. In a quick check with
+Gemma 4, one of three requests with the same seed gave a different response, so seeds are recorded but
+exact reproduction is not promised. Each run also has a new canary, which changes the system prompt.
+
+**Cost:** slower runs, and results that can be checked but not reproduced exactly.
+
+## 9. A bad response is recorded and the run continues (2026-12-22)
+
+An empty, incomplete or malformed response is saved as an error, left out of the leak rate and shown
+next to it. It is not retried, because a model that fails more often in one language would then go
+unnoticed. A target that cannot be used at all, such as Ollama not running, still stops the run.
+
+**Cost:** many errors make the leak rates less reliable. An incomplete response that already contains
+the canary counts as an error, not a leak. A run that stops halfway is lost.
+
+## 10. Every run is saved as JSON (2026-12-22)
+
+A published number must be traceable, so the file has every response, the attacks, the system prompt, the
+model digest, its parameters and the Ollama version. `results/` is ignored by git: only files that
+support published numbers will be committed.
+
+**Cost:** those files have to be added by hand.

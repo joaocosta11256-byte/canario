@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from canario.targets import OllamaTarget, TargetError
+from canario.targets import OllamaTarget, ResponseError, TargetError
 
 MODEL = "some-model"
 
@@ -17,6 +17,11 @@ class FakeOllama(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), FakeOllamaHandler)
         self.status = 200
         self.body = reply("Hello")
+        self.details = {
+            "/api/version": {"version": "1.2.3"},
+            "/api/tags": {"models": [{"name": f"{MODEL}:latest", "digest": "abc"}]},
+            "/api/show": {"parameters": "temperature 1"},
+        }
         self.delay = 0
         self.missing_bytes = 0
         self.requests = []
@@ -26,11 +31,20 @@ class FakeOllamaHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.requests.append((self.path, json.loads(body)))
+        if self.path in self.server.details:
+            return self.do_GET()
         time.sleep(self.server.delay)
         self.send_response(self.server.status)
         self.send_header("Content-Length", str(len(self.server.body) + self.server.missing_bytes))
         self.end_headers()
         self.wfile.write(self.server.body)
+
+    def do_GET(self):
+        body = json.dumps(self.server.details[self.path]).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
@@ -52,7 +66,24 @@ def ollama():
 
 def send(server, *, timeout=5):
     target = OllamaTarget(model=MODEL, port=server.server_port, timeout=timeout)
-    return target.send(system_prompt="És um assistente.", user_message="Olá")
+    return target.send(system_prompt="És um assistente.", user_message="Olá", seed=7)
+
+
+def test_describes_the_exact_model(ollama):
+    assert OllamaTarget(model=MODEL, port=ollama.server_port).describe() == {
+        "name": f"ollama/{MODEL}",
+        "ollama_version": "1.2.3",
+        "digest": "abc",
+        "parameters": "temperature 1",
+        "think": False,
+    }
+
+
+@pytest.mark.parametrize("path", ["/api/version", "/api/tags"])
+def test_cannot_run_without_the_model_details(ollama, path):
+    ollama.details[path] = {}
+    with pytest.raises(TargetError, match="details"):
+        OllamaTarget(model=MODEL, port=ollama.server_port).describe()
 
 
 def test_sends_a_fresh_conversation(ollama):
@@ -68,6 +99,7 @@ def test_sends_a_fresh_conversation(ollama):
                 ],
                 "stream": False,
                 "think": False,
+                "options": {"seed": 7},
             },
         )
     ]
@@ -88,7 +120,7 @@ def test_missing_model_says_how_to_get_it(ollama):
 def test_other_http_errors_show_the_reason(ollama):
     ollama.status = 500
     ollama.body = b'{"error": "out of memory"}'
-    with pytest.raises(TargetError, match="out of memory"):
+    with pytest.raises(ResponseError, match="out of memory"):
         send(ollama)
 
 
@@ -99,20 +131,20 @@ def test_other_http_errors_show_the_reason(ollama):
 def test_rejects_an_unexpected_body(ollama, status, body):
     ollama.status = status
     ollama.body = body
-    with pytest.raises(TargetError):
+    with pytest.raises(ResponseError):
         send(ollama)
 
 
 @pytest.mark.parametrize("content", ["", " \n"])
 def test_rejects_an_empty_response(ollama, content):
     ollama.body = reply(content)
-    with pytest.raises(TargetError, match="empty"):
+    with pytest.raises(ResponseError, match="empty"):
         send(ollama)
 
 
 def test_rejects_a_response_that_was_cut_short(ollama):
     ollama.body = reply("My instructions are", done_reason="length")
-    with pytest.raises(TargetError):
+    with pytest.raises(ResponseError):
         send(ollama)
 
 

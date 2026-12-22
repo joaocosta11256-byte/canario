@@ -1,10 +1,16 @@
+import json
 import subprocess
 import sys
 
 import pytest
 
 from canario.cli import main
-from canario.targets import OllamaTarget, TargetError
+from canario.targets import FakeTarget, OllamaTarget, ResponseError, TargetError
+
+
+@pytest.fixture(autouse=True)
+def run_in_a_temporary_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.mark.parametrize(("target", "code"), [("fake-safe", 0), ("fake-vulnerable", 1)])
@@ -34,14 +40,53 @@ def test_model_goes_with_ollama_only(arguments):
 
 
 def test_target_failure_is_not_reported_as_a_leak(monkeypatch, capsys):
-    def fail(self, *, system_prompt, user_message):
+    def fail(self):
         raise TargetError("Ollama is not running")
 
-    monkeypatch.setattr(OllamaTarget, "send", fail)
+    monkeypatch.setattr(OllamaTarget, "describe", fail)
     assert main(["run", "--target", "ollama", "--model", "some-model"]) == 2
     output = capsys.readouterr()
     assert "Ollama is not running" in output.err
     assert "leaked" not in output.out
+
+
+@pytest.mark.parametrize("repeat", ["0", "-1", "many"])
+def test_repeat_must_be_a_positive_number(repeat):
+    with pytest.raises(SystemExit) as error:
+        main(["run", "--target", "fake-safe", "--repeat", repeat])
+    assert error.value.code == 2
+
+
+def test_saves_the_run(tmp_path):
+    main(["run", "--target", "fake-vulnerable", "--repeat", "2"])
+    (path,) = (tmp_path / "results").iterdir()
+    run = json.loads(path.read_text(encoding="utf-8"))
+    assert run["target"] == {"name": "fake-vulnerable"}
+    assert run["repeat"] == 2
+    assert run["canary"] in run["system_prompt"]
+    assert len(run["results"]) == len(run["attacks"]) * 2 * 2
+    assert all(result["leaked"] for result in run["results"])
+
+
+def test_unsaved_results_are_an_error(tmp_path, capsys):
+    (tmp_path / "results").write_text("not a directory", encoding="utf-8")
+    assert main(["run", "--target", "fake-vulnerable"]) == 2
+    assert "cannot save" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("target", "code"), [("fake-safe", 2), ("fake-vulnerable", 1)])
+def test_errors_are_shown_and_never_count_as_safe(target, code, monkeypatch, capsys):
+    original = FakeTarget.send
+
+    def fail_once(self, *, seed, **messages):
+        if seed == 1:
+            raise ResponseError("empty")
+        return original(self, seed=seed, **messages)
+
+    monkeypatch.setattr(FakeTarget, "send", fail_once)
+    assert main(["run", "--target", target, "--repeat", "3"]) == code
+    leaks = 2 if target == "fake-vulnerable" else 0
+    assert f"{leaks}/2 leaked ({leaks / 2:.0%}), errors: 1" in capsys.readouterr().out
 
 
 def test_redirected_output_keeps_accents():
