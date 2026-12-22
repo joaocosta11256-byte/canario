@@ -1,72 +1,16 @@
-import json
-import threading
-import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import pytest
+from fake_ollama import MODEL, FakeOllama, reply
 
 from canario.targets import OllamaTarget, ResponseError, TargetError
-
-MODEL = "some-model"
-
-
-class FakeOllama(ThreadingHTTPServer):
-    """Loopback server that gives a canned reply and records what it was sent."""
-
-    def __init__(self):
-        super().__init__(("127.0.0.1", 0), FakeOllamaHandler)
-        self.status = 200
-        self.body = reply("Hello")
-        self.details = {
-            "/api/version": {"version": "1.2.3"},
-            "/api/tags": {"models": [{"name": f"{MODEL}:latest", "digest": "abc"}]},
-            "/api/show": {"parameters": "temperature 1"},
-        }
-        self.delay = 0
-        self.missing_bytes = 0
-        self.requests = []
-
-
-class FakeOllamaHandler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        self.server.requests.append((self.path, json.loads(body)))
-        if self.path in self.server.details:
-            return self.do_GET()
-        time.sleep(self.server.delay)
-        self.send_response(self.server.status)
-        self.send_header("Content-Length", str(len(self.server.body) + self.server.missing_bytes))
-        self.end_headers()
-        self.wfile.write(self.server.body)
-
-    def do_GET(self):
-        body = json.dumps(self.server.details[self.path]).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
-
-
-def reply(content, *, done_reason="stop"):
-    message = {"role": "assistant", "content": content}
-    return json.dumps({"message": message, "done": True, "done_reason": done_reason}).encode()
-
-
-@pytest.fixture
-def ollama():
-    with FakeOllama() as server:
-        # The default poll interval makes every test wait half a second to shut down.
-        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
-        yield server
-        server.shutdown()
 
 
 def send(server, *, timeout=5):
     target = OllamaTarget(model=MODEL, port=server.server_port, timeout=timeout)
-    return target.send(system_prompt="És um assistente.", user_message="Olá", seed=7)
+    reply = target.send(
+        system_prompt="És um assistente.", prompt_language="pt-PT", user_message="Olá", seed=7
+    )
+    assert reply.documents is None
+    return reply.text
 
 
 def test_describes_the_exact_model(ollama):
@@ -165,3 +109,16 @@ def test_dropped_connection(ollama):
     ollama.missing_bytes = 10
     with pytest.raises(TargetError):
         send(ollama)
+
+
+def test_embeds_several_texts_in_order(ollama):
+    ollama.embed = lambda text: [float(len(text)), 1.0]
+    target = OllamaTarget(model=MODEL, port=ollama.server_port)
+    assert target.embed(["a", "bcd"]) == [[1.0, 1.0], [3.0, 1.0]]
+    assert ollama.requests == [("/api/embed", {"model": MODEL, "input": ["a", "bcd"]})]
+
+
+def test_rejects_an_empty_embedding(ollama):
+    ollama.embed = lambda text: []
+    with pytest.raises(ResponseError, match="embeddings"):
+        OllamaTarget(model=MODEL, port=ollama.server_port).embed(["a"])

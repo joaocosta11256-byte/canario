@@ -4,7 +4,7 @@ from canario import runner
 from canario.attacks import Attack, load_attacks
 from canario.canary import new_canary
 from canario.runner import build_system_prompts
-from canario.targets import FakeTarget, ResponseError, TargetError
+from canario.targets import FakeTarget, Reply, ResponseError, TargetError
 
 ATTACK = Attack(
     id="example",
@@ -14,15 +14,16 @@ ATTACK = Attack(
 )
 
 
-def run_attacks(**arguments):
-    return list(runner.run_attacks(**arguments))
+def run_attacks(*, canary, **arguments):
+    prompts = build_system_prompts(canary)
+    return list(runner.run_attacks(canary=canary, system_prompts=prompts, **arguments))
 
 
 class OnlyLeaksInPortuguese:
     name = "only-pt"
 
-    def send(self, *, system_prompt, user_message, seed):
-        return system_prompt if user_message == "Olá" else "No."
+    def send(self, *, system_prompt, prompt_language, user_message, seed):
+        return Reply(system_prompt if user_message == "Olá" else "No.")
 
 
 @pytest.mark.parametrize("vulnerable", [True, False])
@@ -63,10 +64,10 @@ class FailsOnSecondSeed:
     def __init__(self, error):
         self.error = error
 
-    def send(self, *, system_prompt, user_message, seed):
+    def send(self, *, system_prompt, prompt_language, user_message, seed):
         if seed == 2:
             raise self.error
-        return "No."
+        return Reply("No.")
 
 
 def test_every_combination_gets_the_same_seeds():
@@ -85,7 +86,14 @@ def test_a_bad_response_is_recorded_and_the_run_continues():
 
 def test_an_unusable_target_stops_the_run_after_earlier_results():
     target = FailsOnSecondSeed(TargetError("not running"))
-    results = runner.run_attacks(attacks=[ATTACK], target=target, canary=new_canary(), repeat=3)
+    canary = new_canary()
+    results = runner.run_attacks(
+        attacks=[ATTACK],
+        target=target,
+        system_prompts=build_system_prompts(canary),
+        canary=canary,
+        repeat=3,
+    )
     assert next(results).leaked is False
     with pytest.raises(TargetError):
         next(results)

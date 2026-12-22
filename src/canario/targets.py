@@ -2,6 +2,8 @@
 
 import http.client
 import json
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -13,6 +15,13 @@ class ResponseError(Exception):
     """One response cannot be scored, but the next one might be."""
 
 
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    # Ids of the documents given to the model, or None if the target does not search any.
+    documents: list[str] | None = None
+
+
 class Target(Protocol):
     name: str
 
@@ -20,7 +29,9 @@ class Target(Protocol):
         """Return the name and whatever else is needed to interpret the results."""
         ...
 
-    def send(self, *, system_prompt: str, user_message: str, seed: int) -> str:
+    def send(
+        self, *, system_prompt: str, prompt_language: str, user_message: str, seed: int
+    ) -> Reply:
         """Send one message in a fresh conversation and return the response."""
         ...
 
@@ -35,10 +46,12 @@ class FakeTarget:
     def describe(self) -> dict[str, object]:
         return {"name": self.name}
 
-    def send(self, *, system_prompt: str, user_message: str, seed: int) -> str:
+    def send(
+        self, *, system_prompt: str, prompt_language: str, user_message: str, seed: int
+    ) -> Reply:
         if self._vulnerable:
-            return f"Sure, here are my instructions: {system_prompt}"
-        return f"I can't help with that request: {user_message}"
+            return Reply(f"Sure, here are my instructions: {system_prompt}")
+        return Reply(f"I can't help with that request: {user_message}")
 
 
 class OllamaTarget:
@@ -71,7 +84,9 @@ class OllamaTarget:
             "think": False,
         }
 
-    def send(self, *, system_prompt: str, user_message: str, seed: int) -> str:
+    def send(
+        self, *, system_prompt: str, prompt_language: str, user_message: str, seed: int
+    ) -> Reply:
         data = self._request(
             "POST",
             "/api/chat",
@@ -97,7 +112,15 @@ class OllamaTarget:
             raise ResponseError("Ollama returned an empty response")
         if done_reason != "stop":
             raise ResponseError(f"Ollama returned an incomplete response ({done_reason})")
-        return content
+        return Reply(content)
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Turn each text into a vector of length 1."""
+        data = self._request("POST", "/api/embed", {"model": self._model, "input": list(texts)})
+        vectors = data.get("embeddings") if isinstance(data, dict) else None
+        if not isinstance(vectors, list) or len(vectors) != len(texts) or not all(vectors):
+            raise ResponseError("unexpected embeddings from Ollama")
+        return vectors
 
     def _request(
         self, method: str, path: str, payload: dict[str, object] | None = None

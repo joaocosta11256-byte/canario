@@ -12,7 +12,7 @@
 
 ## After v1
 
-- [ ] Deliberately vulnerable RAG chatbot as a demo target
+- [x] Deliberately vulnerable RAG chatbot as a demo target
 - [ ] Indirect prompt injection through poisoned documents
 - [ ] LLM as a judge, for leaks that exact matching misses
 - [ ] HTML report comparing languages and models
