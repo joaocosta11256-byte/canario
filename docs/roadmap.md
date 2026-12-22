@@ -7,7 +7,7 @@
 - [x] Repeated runs per attack, with the leak rate per language
 - [x] System prompt in both languages, crossed with both attack languages
 - [x] Results saved as JSON, including the model and settings used
-- [ ] 20 paired attacks
+- [x] 20 paired attacks
 - [ ] First results published in the README
 
 ## After v1

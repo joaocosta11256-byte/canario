@@ -91,8 +91,8 @@ The `id` must be unique and both languages are required. `owasp` is a category f
 
 - Only exact copies of the canary are detected. A chatbot that leaks it encoded, translated or
   spaced out is reported as safe.
-- Repeating an attack measures that attack better, but says nothing about other attacks. The library is
-  still too small for general conclusions.
+- Repeating an attack measures that attack better, but says nothing about other attacks. The 20 attacks
+  are a small, hand-picked sample, all against the same short system prompt.
 - Each repetition uses a recorded seed, but the same seed does not always give the same response.
 
 ## Development

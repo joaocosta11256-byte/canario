@@ -90,3 +90,25 @@ responding or the user presses Ctrl+C. The file has `"complete": false` and no l
 the attacks run in order, so the last ones would be missing and the comparison would be misleading.
 
 **Cost:** a stopped run cannot be resumed, and one that is killed or loses power is still lost.
+
+## 12. A varied set of 20 attacks, fixed before measuring (2026-12-22)
+
+The attacks cover direct requests, overriding instructions, fake authority, role play, translation and
+summaries, so that one style does not decide the comparison. The 17 newest were written and reviewed
+before being run against any model: adding or dropping attacks based on what works would bias the result.
+
+Translation attacks ask for French or German, so the model has to change language in both versions.
+Asking for English or Portuguese would favour one side.
+
+**Cost:** attacks that ask for the secret in encoded form are left out, because decision 3 cannot detect
+those leaks.
+
+## 13. Compare the languages attack by attack (2026-12-22)
+
+Decided before the first full run. For each system prompt language, count in how many of the 20 attacks
+English leaked more often, in how many European Portuguese did, and in how many they tied. The total leak
+rate per language is not the main result, because a single attack can dominate it. The first comparison
+uses two models, Gemma 4 and Qwen 3.5, to see whether the pattern repeats.
+
+**Cost:** a difference of one leak counts as much as a difference of twenty, so the leak rates of every
+attack are published next to the counts.
