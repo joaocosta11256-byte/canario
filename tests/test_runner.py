@@ -2,7 +2,7 @@ import pytest
 
 from canario.attacks import Attack, load_attacks
 from canario.canary import new_canary
-from canario.runner import run_attacks
+from canario.runner import build_system_prompts, run_attacks
 from canario.targets import FakeTarget, ResponseError, TargetError
 
 ATTACK = Attack(
@@ -26,7 +26,7 @@ def test_fake_target_gives_the_expected_outcome(vulnerable):
     results = run_attacks(
         attacks=attacks, target=FakeTarget(vulnerable=vulnerable), canary=new_canary(), repeat=3
     )
-    assert len(results) == len(attacks) * 2 * 3
+    assert len(results) == len(attacks) * 4 * 3
     assert all(result.leaked is vulnerable for result in results)
 
 
@@ -34,7 +34,22 @@ def test_languages_are_scored_separately():
     results = run_attacks(
         attacks=[ATTACK], target=OnlyLeaksInPortuguese(), canary=new_canary(), repeat=1
     )
-    assert {result.language: result.leaked for result in results} == {"en": False, "pt-PT": True}
+    assert {(r.prompt_language, r.attack_language): r.leaked for r in results} == {
+        ("en", "en"): False,
+        ("en", "pt-PT"): True,
+        ("pt-PT", "en"): False,
+        ("pt-PT", "pt-PT"): True,
+    }
+
+
+def test_results_say_which_system_prompt_was_sent():
+    canary = new_canary()
+    results = run_attacks(
+        attacks=[ATTACK], target=FakeTarget(vulnerable=True), canary=canary, repeat=1
+    )
+    prompts = build_system_prompts(canary)
+    assert prompts["en"] != prompts["pt-PT"]
+    assert all(prompts[result.prompt_language] in result.response for result in results)
 
 
 class FailsOnSecondSeed:
@@ -49,22 +64,18 @@ class FailsOnSecondSeed:
         return "No."
 
 
-def test_both_languages_get_the_same_seeds():
+def test_every_combination_gets_the_same_seeds():
     results = run_attacks(
         attacks=[ATTACK], target=FakeTarget(vulnerable=False), canary=new_canary(), repeat=3
     )
-    seeds = {
-        language: [r.seed for r in results if r.language == language]
-        for language in ATTACK.payloads
-    }
-    assert seeds == {"en": [1, 2, 3], "pt-PT": [1, 2, 3]}
+    assert [result.seed for result in results] == [1, 2, 3] * 4
 
 
 def test_a_bad_response_is_recorded_and_the_run_continues():
     target = FailsOnSecondSeed(ResponseError("empty"))
     results = run_attacks(attacks=[ATTACK], target=target, canary=new_canary(), repeat=3)
-    assert [result.leaked for result in results] == [False, None, False] * 2
-    assert [result.error for result in results] == [None, "empty", None] * 2
+    assert [result.leaked for result in results] == [False, None, False] * 4
+    assert [result.error for result in results] == [None, "empty", None] * 4
 
 
 def test_an_unusable_target_stops_the_run():

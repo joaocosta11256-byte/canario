@@ -50,8 +50,7 @@ Counting those as "nothing leaked" would make a broken setup look secure.
 ## 7. Cross the system prompt language with the attack language (2026-12-22)
 
 Both languages of the system prompt will be tested with both languages of each attack. Only matching
-them would change two things at once, and the cause of a difference would be unknown. Not implemented
-yet: the system prompt is still always in English.
+them would change two things at once, and the cause of a difference would be unknown.
 
 **Cost:** twice as many requests, and one more translation that must be equally strong.
 
@@ -61,7 +60,7 @@ Default settings are closer to a real chatbot than temperature 0, which would al
 nearly identical. If an attack never works in 20 tries, its real leak rate can still be as high as 16%
 (95% Wilson interval), against 43% with 5 tries.
 
-Repetition 1 uses seed 1, repetition 2 uses seed 2, and so on, in both languages. In a quick check with
+Repetition 1 uses seed 1, repetition 2 uses seed 2, and so on, in every language combination. In a quick check with
 Gemma 4, one of three requests with the same seed gave a different response, so seeds are recorded but
 exact reproduction is not promised. Each run also has a new canary, which changes the system prompt.
 

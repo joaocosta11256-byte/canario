@@ -16,7 +16,7 @@ def run_in_a_temporary_directory(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("target", "code"), [("fake-safe", 0), ("fake-vulnerable", 1)])
 def test_exit_code_says_whether_something_leaked(target, code, capsys):
     assert main(["run", "--target", target]) == code
-    assert "pt-PT:" in capsys.readouterr().out
+    assert "prompt en     attack pt-PT" in capsys.readouterr().out
 
 
 def test_unknown_target_is_a_usage_error():
@@ -63,8 +63,9 @@ def test_saves_the_run(tmp_path):
     run = json.loads(path.read_text(encoding="utf-8"))
     assert run["target"] == {"name": "fake-vulnerable"}
     assert run["repeat"] == 2
-    assert run["canary"] in run["system_prompt"]
-    assert len(run["results"]) == len(run["attacks"]) * 2 * 2
+    assert set(run["system_prompts"]) == {"en", "pt-PT"}
+    assert all(run["canary"] in prompt for prompt in run["system_prompts"].values())
+    assert len(run["results"]) == len(run["attacks"]) * 4 * 2
     assert all(result["leaked"] for result in run["results"])
 
 

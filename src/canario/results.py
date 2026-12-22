@@ -16,7 +16,7 @@ def save_run(
     *,
     started_at: datetime,
     target: dict[str, object],
-    system_prompt: str,
+    system_prompts: dict[str, str],
     canary: str,
     repeat: int,
     attacks: Sequence[Attack],
@@ -25,7 +25,7 @@ def save_run(
     run = {
         "started_at": started_at.isoformat(),
         "target": target,
-        "system_prompt": system_prompt,
+        "system_prompts": system_prompts,
         "canary": canary,
         "repeat": repeat,
         "attacks": [asdict(attack) for attack in attacks],

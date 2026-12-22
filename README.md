@@ -20,9 +20,11 @@ início: já consegue atacar modelos locais através do Ollama, mas ainda não h
 ## How it works
 
 1. canario generates a random token, the *canary*, and hides it in the chatbot's system prompt.
-2. It sends each attack in English and in European Portuguese, 20 times each by default, always in a
-   fresh conversation.
-3. If the canary appears in the response, the attack worked. The leak rate is reported per language.
+2. It sends each attack in English and in European Portuguese, against a system prompt in each of the
+   two languages. Each of these 4 combinations is repeated 20 times by default, always in a fresh
+   conversation.
+3. If the canary appears in the response, the attack worked. The leak rate is reported per combination,
+   to separate the effect of the attack's language from that of the system prompt.
 
 The name comes from the canaries once used in coal mines to warn of danger.
 
@@ -57,7 +59,7 @@ canario run --target ollama --model gemma4:e4b-it-q4_K_M
 Ollama also offers cloud models. Set `OLLAMA_NO_CLOUD=1` and restart it to make sure only local ones
 are used.
 
-Use `--repeat` to change how many times each attack is sent in each language. Every run is saved as
+Use `--repeat` to change how many times each combination is sent. Every run is saved as
 JSON in `results/`, with all the responses, the model version and the settings.
 
 `canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error. An empty or

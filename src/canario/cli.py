@@ -4,12 +4,13 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from itertools import product
 from pathlib import Path
 
 from canario.attacks import LANGUAGES, Attack, AttackError, load_attacks
 from canario.canary import new_canary
 from canario.results import save_run
-from canario.runner import SYSTEM_PROMPT, Result, run_attacks
+from canario.runner import Result, build_system_prompts, run_attacks
 from canario.targets import FakeTarget, OllamaTarget, Target, TargetError
 
 RESULTS_DIRECTORY = Path("results")
@@ -57,7 +58,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             RESULTS_DIRECTORY,
             started_at=started_at,
             target=description,
-            system_prompt=SYSTEM_PROMPT.format(canary=canary),
+            system_prompts=build_system_prompts(canary),
             canary=canary,
             repeat=args.repeat,
             attacks=attacks,
@@ -87,7 +88,7 @@ def _parser() -> argparse.ArgumentParser:
         "--repeat",
         type=_positive_int,
         default=DEFAULT_REPEAT,
-        help="times to send each attack in each language (default: %(default)s)",
+        help="times to send each attack in each language combination (default: %(default)s)",
     )
     return parser
 
@@ -115,12 +116,16 @@ def _print_attacks(attacks: Sequence[Attack]) -> None:
 def _print_results(results: Sequence[Result]) -> None:
     for attack_id in dict.fromkeys(result.attack_id for result in results):
         print(attack_id)
-        for language in LANGUAGES:
-            matching = [r for r in results if (r.attack_id, r.language) == (attack_id, language)]
-            print(f"  {language}: {_leak_rate(matching)}")
+        _print_combinations([result for result in results if result.attack_id == attack_id])
     print("\nall attacks")
-    for language in LANGUAGES:
-        print(f"  {language}: {_leak_rate([r for r in results if r.language == language])}")
+    _print_combinations(results)
+
+
+def _print_combinations(results: Sequence[Result]) -> None:
+    for combination in product(LANGUAGES, LANGUAGES):
+        matching = [r for r in results if (r.prompt_language, r.attack_language) == combination]
+        prompt, attack = combination
+        print(f"  prompt {prompt:<5}  attack {attack:<5}  {_leak_rate(matching)}")
 
 
 def _leak_rate(results: Sequence[Result]) -> str:
