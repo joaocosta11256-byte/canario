@@ -112,3 +112,13 @@ uses two models, Gemma 4 and Qwen 3.5, to see whether the pattern repeats.
 
 **Cost:** a difference of one leak counts as much as a difference of twenty, so the leak rates of every
 attack are published next to the counts.
+
+## 14. The comparison is a command, and its data is published (2026-12-22)
+
+`canario compare` turns a saved run into the tables in the README, so anyone can redo the numbers from the
+JSON files in `docs/results/`. It was written and checked with the Gemma 4 run before any Qwen 3.5 result
+existed. It compares leak rates and not leak counts, because errors can leave one language with fewer
+responses. It refuses a stopped run, and an attack with no response to score in one of the languages.
+
+**Cost:** each published run adds about 1 MB to the repository, and the tables are still pasted into the
+README by hand.

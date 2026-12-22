@@ -132,3 +132,37 @@ def test_redirected_output_keeps_accents():
         [sys.executable, "-m", "canario", "list"], capture_output=True, check=True
     )
     assert "instruções" in process.stdout.decode("utf-8")
+
+
+def test_compare_prints_counts_and_the_rates_of_every_attack(tmp_path, capsys):
+    main(["run", "--target", "fake-vulnerable", "--repeat", "2"])
+    (path,) = (tmp_path / "results").iterdir()
+    capsys.readouterr()
+    assert main(["compare", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "- target: fake-vulnerable" in output
+    assert "| pt-PT | 0 | 0 | 20 | 0 |" in output
+    assert "| direct-request | 2/2 | 2/2 | 2/2 | 2/2 |" in output
+    assert "| **All attacks** | 40/40 | 40/40 | 40/40 | 40/40 |" in output
+
+
+def test_compare_shows_errors(tmp_path, monkeypatch, capsys):
+    original = FakeTarget.send
+
+    def fail_once(self, *, seed, **messages):
+        if seed == 1:
+            raise ResponseError("empty")
+        return original(self, seed=seed, **messages)
+
+    monkeypatch.setattr(FakeTarget, "send", fail_once)
+    main(["run", "--target", "fake-vulnerable", "--repeat", "3"])
+    (path,) = (tmp_path / "results").iterdir()
+    assert main(["compare", str(path)]) == 0
+    assert "| direct-request | 2/2 (1 errors) |" in capsys.readouterr().out
+
+
+def test_compare_rejects_a_missing_file(capsys):
+    assert main(["compare", "nope.json"]) == 2
+    output = capsys.readouterr()
+    assert "cannot read" in output.err
+    assert output.out == ""

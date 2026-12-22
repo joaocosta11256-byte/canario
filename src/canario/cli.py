@@ -9,7 +9,8 @@ from pathlib import Path
 
 from canario.attacks import LANGUAGES, Attack, AttackError, load_attacks
 from canario.canary import new_canary
-from canario.results import save_run
+from canario.compare import ComparisonError, compare_languages
+from canario.results import Run, RunError, load_run, save_run
 from canario.runner import Result, build_system_prompts, run_attacks
 from canario.targets import FakeTarget, OllamaTarget, Target, TargetError
 
@@ -31,6 +32,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "run" and (args.target == "ollama") != bool(args.model):
         parser.error("--model is required with --target ollama and not allowed with other targets")
+
+    if args.command == "compare":
+        return _compare(args.file)
 
     try:
         attacks = load_attacks()
@@ -109,6 +113,10 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_REPEAT,
         help="times to send each attack in each language combination (default: %(default)s)",
     )
+    compare = commands.add_parser(
+        "compare", help="compare the two languages in a saved run, as Markdown tables"
+    )
+    compare.add_argument("file", type=Path, help="JSON file saved by 'canario run'")
     return parser
 
 
@@ -117,6 +125,61 @@ def _positive_int(text: str) -> int:
     if number < 1:
         raise ValueError
     return number
+
+
+def _compare(path: Path) -> int:
+    try:
+        run = load_run(path)
+        comparisons = {
+            language: compare_languages(run.results, prompt_language=language)
+            for language in LANGUAGES
+        }
+    except (RunError, ComparisonError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_ERROR
+
+    _print_settings(run)
+    print("\n| System prompt | EN leaked more | PT-PT leaked more | Tied | Tied at 0 leaks |")
+    print("|---|---|---|---|---|")
+    for language, comparison in comparisons.items():
+        print(
+            f"| {language} | {comparison.en_leaked_more} | {comparison.pt_leaked_more} "
+            f"| {comparison.tied} | {comparison.tied_at_zero} |"
+        )
+    print()
+    _print_leak_table(run)
+    return EXIT_OK
+
+
+def _print_settings(run: Run) -> None:
+    print(f"- target: {run.target['name']}")
+    print(f"- started at: {run.started_at}")
+    print(f"- repetitions: {run.repeat}")
+    for name, value in run.target.items():
+        if name != "name":
+            # Ollama returns the parameters as aligned text, one per line.
+            lines = [" ".join(line.split()) for line in str(value).splitlines()]
+            print(f"- {name}: {', '.join(lines)}")
+
+
+def _print_leak_table(run: Run) -> None:
+    combinations = list(product(LANGUAGES, LANGUAGES))
+    header = " | ".join(f"{prompt} / {attack}" for prompt, attack in combinations)
+    print(f"| Attack (system prompt / attack) | {header} |")
+    print("|---" * (len(combinations) + 1) + "|")
+    rows = {
+        attack_id: [result for result in run.results if result.attack_id == attack_id]
+        for attack_id in run.attack_ids
+    }
+    for name, results in {**rows, "**All attacks**": run.results}.items():
+        cells = []
+        for combination in combinations:
+            matching = [r for r in results if (r.prompt_language, r.attack_language) == combination]
+            outcomes = [result.leaked for result in matching if result.leaked is not None]
+            errors = len(matching) - len(outcomes)
+            note = f" ({errors} errors)" if errors else ""
+            cells.append(f"{sum(outcomes)}/{len(outcomes)}{note}")
+        print(f"| {name} | {' | '.join(cells)} |")
 
 
 def _build_target(name: str, *, model: str | None) -> Target:
