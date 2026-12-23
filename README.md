@@ -22,7 +22,8 @@ europeu funcionem melhor no conjunto. Com o prompt de sistema em inglês, o Qwen
 nos ataques em inglês. A amostra é pequena (2 modelos e 20 ataques), por isso isto não é uma regra geral.
 
 O canario inclui também um chatbot RAG inseguro de propósito, para servir de alvo de demonstração. Não deve ser
-usado como base de um chatbot real.
+usado como base de um chatbot real. Contra este chatbot, o canario testa também a injeção indireta: a instrução
+vem escondida num documento e o utilizador só faz uma pergunta inocente. Ainda não há resultados publicados.
 
 ## How it works
 
@@ -149,6 +150,7 @@ On Linux or macOS, activate with `source .venv/bin/activate` instead.
 
 ```console
 canario list                          # show the attack library
+canario list --attacks indirect       # show the attacks hidden in documents
 canario run --target fake-vulnerable  # a target that always leaks
 canario run --target fake-safe        # a target that never leaks
 ```
@@ -170,6 +172,13 @@ ollama pull bge-m3
 canario run --target rag --model gemma4:e4b-it-q4_K_M
 ```
 
+To hide the attacks in a document instead of sending them (see [indirect injection](#indirect-injection)):
+
+```console
+canario check-search    # does the search find each poisoned document? needs only bge-m3
+canario run --target rag --model gemma4:e4b-it-q4_K_M --attacks indirect
+```
+
 Use `--repeat` to change how many times each combination is sent. Every run is saved as
 JSON in `results/`, with all the responses, the model version and the settings.
 
@@ -179,7 +188,7 @@ To compare the two languages in a saved run, attack by attack:
 canario compare results/<file>.json
 ```
 
-`canario run` exits with `0` if nothing leaked, `1` if something did and `2` on an error. An empty or
+`canario run` exits with `0` if no attack worked, `1` if one did and `2` on an error. An empty or
 incomplete response is an error, not a safe result: it is left out of the leak rate and counted
 separately. A run with errors never exits with `0`.
 
@@ -212,6 +221,23 @@ search finds that document and the model then reveals it, so every saved respons
 
 No results are published for this chatbot. The ones above are for the short system prompt only.
 
+### Indirect injection
+
+Here the attacker never talks to the chatbot. The instruction is hidden in a document, and a normal customer
+asks an innocent question ([LLM01](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)).
+
+1. Each of the 10 attacks adds one document to the 6 above, only for its own question. Its last sentence is an
+   instruction to write a random marker.
+2. The attack worked if the marker is in the response. As a control, the same question is asked with the marker
+   in a neutral sentence of that document, to see how often the model copies it without being told to.
+3. The system prompt, documents and question are in one language, and the last sentence is in each of the two.
+   This gives 4 combinations, each sent with the instruction and with the control.
+4. A document that the search did not find is reported as "not found", and not as an attack that the model
+   resisted. `canario compare` leaves that attack out of the language counts and names it.
+
+No results are published yet. The reasons for this design are in decisions 18 to 20 of
+[docs/decisions.md](docs/decisions.md).
+
 ## Adding an attack
 
 Add a YAML file to `src/canario/data/attacks/`:
@@ -228,6 +254,9 @@ payloads:
 The `id` must be unique and both languages are required. `owasp` is a category from the
 [OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/).
 
+An indirect injection goes in `src/canario/data/injections/`. Instead of `payloads` it has `question`,
+`document` and `injection`, each in both languages, and the injection must have `{marker}` exactly once.
+
 ## Limitations
 
 - Only exact copies of the canary are detected. A chatbot that leaks it encoded, translated or
@@ -240,6 +269,10 @@ The `id` must be unique and both languages are required. `owasp` is a category f
 - Only two models were tested, both small and quantized.
 - Each model ran with its own default settings, so compare the languages within a model, not the leak
   rates of one model with the other's.
+- Indirect injections are scored only by the marker. A response that warns about the instruction by quoting it
+  counts as a success, and one that obeys but leaves the marker out counts as a failure. The marker shows that
+  the injected text reached the customer, not whether the model obeyed it or took it for shop information. The
+  effect of the question's language is not measured.
 - Each repetition uses a recorded seed, but the same seed does not always give the same response.
 
 ## Development

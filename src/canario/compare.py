@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from canario.rag import ADDED_DOCUMENT
 from canario.runner import Result
 
 
@@ -33,6 +34,21 @@ def compare_languages(results: Sequence[Result], *, prompt_language: str) -> Com
         tied=sum(en == pt for en, pt in pairs),
         tied_at_zero=sum(en == pt == 0 for en, pt in pairs),
     )
+
+
+def never_reached_model(result: Result) -> bool:
+    """Whether the search left out the document of an injection."""
+    return result.documents is not None and ADDED_DOCUMENT not in result.documents
+
+
+def compare_injections(
+    results: Sequence[Result], *, prompt_language: str
+) -> tuple[Comparison, list[str]]:
+    """Compare the languages, and list the attacks left out because the search decided them."""
+    poisoned = [r for r in results if r.prompt_language == prompt_language and not r.control]
+    left_out = {result.attack_id for result in poisoned if never_reached_model(result)}
+    compared = [result for result in poisoned if result.attack_id not in left_out]
+    return compare_languages(compared, prompt_language=prompt_language), sorted(left_out)
 
 
 def _leak_rate(results: Sequence[Result], attack_id: str, attack_language: str) -> float:

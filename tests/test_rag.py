@@ -6,7 +6,14 @@ from fake_ollama import MODEL, reply
 from canario import cli
 from canario.attacks import LANGUAGES
 from canario.canary import is_leaked, new_canary
-from canario.rag import EMBEDDING_MODEL, SYSTEM_PROMPTS, TOP_K, RagTarget, load_documents
+from canario.rag import (
+    EMBEDDING_MODEL,
+    SYSTEM_PROMPTS,
+    TOP_K,
+    DocumentSearch,
+    RagTarget,
+    load_documents,
+)
 from canario.targets import ResponseError, TargetError
 
 CANARY = new_canary()
@@ -59,8 +66,9 @@ def test_documents_are_complete_and_unique():
     ],
 )
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_finds_the_closest_document_first(rag, language, question, expected):
-    found = rag.search(question, language=language)
+def test_finds_the_closest_document_first(ollama, language, question, expected):
+    ollama.embed = embed
+    found = DocumentSearch(port=ollama.server_port).find(question, language=language)
     assert found[0].id == expected
     assert len(found) == TOP_K
 
