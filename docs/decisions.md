@@ -211,3 +211,21 @@ about 11% (two-sided sign test). Ties leave fewer attacks to compare: with 4 of 
 at about 3%. A result that is not clear does not mean that the languages are equal. More repetitions measure each
 attack better, but do not add attacks to the count. These numbers were added after the short test run and before
 any full run. The number of attacks stays at 10, because adding some now would be choosing them after seeing data.
+
+## 21. Publish the indirect injections whatever they show (2026-12-26)
+
+Decided before the first full run: the Gemma 4 result would be published even if it was not clear, together with
+Qwen 3.5 if that run was approved after seeing Gemma. Choosing after seeing the numbers would publish only the
+interesting ones.
+
+How to read the counts was also written down before: a two-sided sign test on the attacks that did not tie, which
+needs at least 6 to 0 to be below 5%; the two system prompt languages are never added together, because they use
+the same 10 attacks; and the control is shown next to the result.
+
+No row had more than 3 attacks that did not tie, so nothing can be concluded about the languages. The attacks were
+not changed. Attacks that work only some of the time would separate the languages better, but they would be a new
+set, made after seeing these data and with its own results.
+
+**Cost:** two more files in the repository for a result without a conclusion. These runs used Ollama 0.40.26 and
+the direct ones 0.40.25, with a different version of llama.cpp, so the two kinds of run should not be compared
+number by number.
